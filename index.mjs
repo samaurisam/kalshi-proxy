@@ -49,7 +49,7 @@ export const handler = async (event) => {
     // Single market fetch (e.g. ?market=kxhfhousing-27)
     const requestedMarket = event.queryStringParameters?.market;
     if (requestedMarket) {
-      const url = `${KALSHI_BASE}/markets/${requestedMarket}`;
+      const url = `${KALSHI_BASE}/markets/${requestedMarket.toUpperCase()}`;
       const res = await fetchWithRetry(url);
       if (!res.ok) {
         return { statusCode: res.status, headers: CORS_HEADERS, body: JSON.stringify({ error: `HTTP ${res.status}` }) };
