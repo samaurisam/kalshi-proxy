@@ -46,6 +46,31 @@ export const handler = async (event) => {
   }
 
   try {
+    // Single market fetch (e.g. ?market=kxhfhousing-27)
+    const requestedMarket = event.queryStringParameters?.market;
+    if (requestedMarket) {
+      const url = `${KALSHI_BASE}/markets/${requestedMarket}`;
+      const res = await fetchWithRetry(url);
+      if (!res.ok) {
+        return { statusCode: res.status, headers: CORS_HEADERS, body: JSON.stringify({ error: `HTTP ${res.status}` }) };
+      }
+      const data = await res.json();
+      const m = data.market;
+      return {
+        statusCode: 200,
+        headers: CORS_HEADERS,
+        body: JSON.stringify({
+          ticker:     m.ticker,
+          title:      m.title,
+          yes_bid:    m.yes_bid_dollars    ?? m.yes_bid    / 100,
+          yes_ask:    m.yes_ask_dollars    ?? m.yes_ask    / 100,
+          last_price: m.last_price_dollars ?? m.last_price / 100,
+          close_time: m.close_time,
+          fetched_at: new Date().toISOString(),
+        }),
+      };
+    }
+
     const requestedSeries = event.queryStringParameters?.series
       ? event.queryStringParameters.series.split(",")
       : DEFAULT_SERIES;
