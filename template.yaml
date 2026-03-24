@@ -1,0 +1,38 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Transform: AWS::Serverless-2016-10-31
+Description: Kalshi CORS proxy for Ampledge Dashboard
+
+Globals:
+  Function:
+    Timeout: 20
+    Runtime: nodejs20.x
+    Architectures: [arm64]  # Graviton2 — faster cold start, cheaper
+
+Resources:
+  KalshiProxyFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      FunctionName: ampledge-kalshi-proxy
+      Handler: index.handler
+      CodeUri: .
+      Description: Proxies Kalshi prediction market API to bypass CORS
+      MemorySize: 256
+      Events:
+        GetMarkets:
+          Type: HttpApi
+          Properties:
+            Path: /markets
+            Method: GET
+        Options:
+          Type: HttpApi
+          Properties:
+            Path: /markets
+            Method: OPTIONS
+
+
+Outputs:
+  ApiUrl:
+    Description: "Kalshi proxy endpoint — add to REACT_APP_KALSHI_API_URL in .env"
+    Value: !Sub "https://${ServerlessHttpApi}.execute-api.${AWS::Region}.amazonaws.com/markets"
+  FunctionName:
+    Value: !Ref KalshiProxyFunction
