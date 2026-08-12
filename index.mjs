@@ -77,10 +77,23 @@ export const handler = async (event) => {
 
     const results = {};
 
+    const mapMarket = (m) => ({
+      ticker:        m.ticker,
+      title:         m.title,
+      subtitle:      m.subtitle,
+      close_time:    m.close_time,
+      yes_bid:       m.yes_bid_dollars    ?? m.yes_bid    / 100,
+      yes_ask:       m.yes_ask_dollars    ?? m.yes_ask    / 100,
+      last_price:    m.last_price_dollars ?? m.last_price / 100,
+      volume_24h:    m.volume_24h_fp      ?? m.volume_24h,
+      open_interest: m.open_interest_fp   ?? m.open_interest,
+      result:        m.result ?? null,  // "yes" | "no" | null (only set for settled)
+    });
+
     // Fetch sequentially with retry to avoid Kalshi rate-limiting (HTTP 429)
     for (const series of requestedSeries) {
-      const url = `${KALSHI_BASE}/markets?series_ticker=${series}&limit=100&status=open`;
-      const res = await fetchWithRetry(url);
+      const openUrl = `${KALSHI_BASE}/markets?series_ticker=${series}&limit=100&status=open`;
+      const res = await fetchWithRetry(openUrl);
 
       if (!res.ok) {
         results[series] = { error: `HTTP ${res.status}`, markets: [] };
@@ -88,19 +101,35 @@ export const handler = async (event) => {
       }
 
       const data = await res.json();
-      results[series] = {
-        markets: (data.markets || []).map((m) => ({
-          ticker:              m.ticker,
-          title:               m.title,
-          subtitle:            m.subtitle,
-          close_time:          m.close_time,
-          yes_bid:             m.yes_bid_dollars  ?? m.yes_bid  / 100,
-          yes_ask:             m.yes_ask_dollars  ?? m.yes_ask  / 100,
-          last_price:          m.last_price_dollars ?? m.last_price / 100,
-          volume_24h:          m.volume_24h_fp ?? m.volume_24h,
-          open_interest:       m.open_interest_fp ?? m.open_interest,
-        })),
-      };
+      const openMarkets = (data.markets || []).map(mapMarket);
+
+      if (openMarkets.length > 0) {
+        results[series] = { markets: openMarkets, settled: false };
+        continue;
+      }
+
+      // No open markets — fall back to most recently settled cohort so we can
+      // show the last resolved value rather than "No open markets"
+      const settledUrl = `${KALSHI_BASE}/markets?series_ticker=${series}&limit=100&status=settled`;
+      const sRes = await fetchWithRetry(settledUrl);
+      if (!sRes.ok) {
+        results[series] = { markets: [], settled: false };
+        continue;
+      }
+      const sData = await sRes.json();
+      const allSettled = (sData.markets || []).map(mapMarket);
+
+      // Pick the most recent close_time cohort (same logic as frontend kalshiMedian)
+      const byDate = {};
+      for (const m of allSettled) {
+        const d = m.close_time ?? "unknown";
+        if (!byDate[d]) byDate[d] = [];
+        byDate[d].push(m);
+      }
+      const latestDate = Object.keys(byDate).filter((d) => d !== "unknown").sort().at(-1);
+      const cohort = latestDate ? byDate[latestDate] : allSettled.slice(0, 20);
+
+      results[series] = { markets: cohort, settled: true, settled_date: latestDate ?? null };
     }
 
     return {
